@@ -26,6 +26,9 @@ jobs:
           - os: ubuntu-22.04
             args: --bundles appimage,deb
     runs-on: ${{ matrix.os }}
+    # Building needs to read the code and nothing else.
+    permissions:
+      contents: read
     defaults:
       run:
         shell: bash
@@ -46,6 +49,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
+      # Exactly the versions in package-lock.json, nothing newer.
+      - run: npm ci
+
+      - name: Icons from app-icon.svg
+        run: npx tauri icon app-icon.svg
+
+      # Set only now, after every download-and-run step above, so nothing
+      # those steps fetch can read the signing secrets.
       # Until the Apple Developer secrets are added, the Mac app is built
       # without Apple's stamp (people see "Open Anyway" once). An empty secret
       # still counts as "set" to the bundler, so only real ones are passed on.
@@ -62,11 +73,6 @@ jobs:
           for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
             if [ -n "${!v}" ]; then echo "$v=${!v}" >> "$GITHUB_ENV"; fi
           done
-
-      - run: npm install
-
-      - name: Icons from app-icon.svg
-        run: npx tauri icon app-icon.svg
 
       - name: Build
         run: npx tauri build ${{ matrix.args }}

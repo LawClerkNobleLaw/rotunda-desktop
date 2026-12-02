@@ -23,11 +23,48 @@ fn is_rotunda(url: &Url) -> bool {
     matches!(url.host_str(), Some("myrotunda.com") | Some("www.myrotunda.com"))
 }
 
+// What may load inside the window: Rotunda's own pages, over an encrypted
+// connection on the standard port, and the two in-page kinds the site itself
+// makes — a blank page and a file it built for download (blob:). Everything
+// else is refused: a file on this computer (file:), a page written into the
+// address itself (data:, javascript:) or another program's link has no
+// business in a window that is signed in to the firm's records.
+fn stays_inside(url: &Url) -> bool {
+    match url.scheme() {
+        "https" => is_rotunda(url) && url.port().is_none(),
+        "about" => matches!(url.as_str(), "about:blank" | "about:srcdoc"),
+        "blob" => {
+            let s = url.as_str();
+            s.starts_with("blob:https://myrotunda.com/") || s.starts_with("blob:https://www.myrotunda.com/")
+        }
+        _ => false,
+    }
+}
+
+// An email or phone link is handed to the computer's mail or phone app, so
+// only a plain one goes: the address characters people really use, nothing
+// a command line could read as more than an address. Staff addresses come
+// from imported sheets, so a link's text is not ours to trust.
+fn plain_contact_link(url: &Url) -> bool {
+    let s = url.as_str();
+    let rest = match url.scheme() {
+        "mailto" => &s["mailto:".len()..],
+        "tel" => &s["tel:".len()..],
+        _ => return false,
+    };
+    !rest.is_empty()
+        && s.len() <= 2000
+        && rest.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '@' | '.' | '_' | '-' | '+' | ',' | '?' | '=' | '%' | '(' | ')' | '\'' | ';' | ':' | '/' | '!' | '*' | '~')
+        })
+}
+
+// Links to other websites, and plain email and phone links, open in the
+// person's own browser, mail or phone app.
 fn opens_outside(url: &Url) -> bool {
     match url.scheme() {
-        "http" | "https" => !is_rotunda(url),
-        "mailto" | "tel" => true,
-        // about:, blob: and data: pages are the site's own (e.g. an export).
+        "http" | "https" => !stays_inside(url),
+        "mailto" | "tel" => plain_contact_link(url),
         _ => false,
     }
 }
@@ -86,17 +123,21 @@ fn main() {
                 .min_inner_size(400.0, 500.0)
                 .initialization_script(SHORTCUTS)
                 .on_navigation(|url| {
+                    if stays_inside(url) {
+                        return true;
+                    }
                     if opens_outside(url) {
                         open_outside(url);
-                        return false;
                     }
-                    true
+                    false
                 })
                 .on_new_window(move |url, _features| {
-                    if opens_outside(&url) {
+                    if stays_inside(&url) {
+                        if let Some(main) = handle.get_webview_window("main") {
+                            let _ = main.navigate(url);
+                        }
+                    } else if opens_outside(&url) {
                         open_outside(&url);
-                    } else if let Some(main) = handle.get_webview_window("main") {
-                        let _ = main.navigate(url);
                     }
                     NewWindowResponse::Deny
                 })
@@ -111,4 +152,53 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("Rotunda could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(s: &str) -> Url {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn only_rotunda_loads_in_the_window() {
+        assert!(stays_inside(&url("https://myrotunda.com/dashboard")));
+        assert!(stays_inside(&url("blob:https://myrotunda.com/1234-abcd")));
+        assert!(stays_inside(&url("about:blank")));
+        for other in [
+            "http://myrotunda.com/dashboard",
+            "https://myrotunda.com:8443/",
+            "https://myrotunda.com.evil.example/",
+            "file:///etc/passwd",
+            "data:text/html,<script>1</script>",
+            "javascript:alert(1)",
+            "blob:https://evil.example/1234",
+            "ms-msdt:/id",
+        ] {
+            assert!(!stays_inside(&url(other)), "{other}");
+        }
+    }
+
+    #[test]
+    fn other_sites_and_plain_contact_links_go_outside() {
+        assert!(opens_outside(&url("https://leginfo.legislature.ca.gov/x")));
+        assert!(opens_outside(&url("http://myrotunda.com/dashboard")));
+        assert!(opens_outside(&url("mailto:jane.doe@sen.ca.gov?subject=Hello%20there")));
+        assert!(opens_outside(&url("tel:+1-916-555-0100")));
+        for bad in [
+            "mailto:x\"&calc&\"",
+            "mailto:x|calc",
+            "mailto:a@b.com&start",
+            "mailto:a@b.com^",
+            "mailto:`whoami`@b.com",
+            "mailto:$(id)@b.com",
+            "mailto:",
+            "file:///C:/Windows/System32/calc.exe",
+            "ms-msdt:/id",
+        ] {
+            assert!(!opens_outside(&url(bad)), "{bad}");
+        }
+    }
 }
