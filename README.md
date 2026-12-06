@@ -15,7 +15,7 @@ GitHub Actions builds all three installers (`.github/workflows/build.yml`):
 
 - **Try a build:** Actions → Build → Run workflow. Installers are attached to the run.
 - **Release one:** bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`,
-  then push a tag: `git tag v1.0.1 && git push origin v1.0.1`.
+  then push a tag: `git tag v1.0.2 && git push origin v1.0.2`.
 
 Icons are generated at build time from `app-icon.svg`.
 

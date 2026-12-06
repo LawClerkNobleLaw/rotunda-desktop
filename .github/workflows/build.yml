@@ -2,7 +2,7 @@
 #
 # - Run by hand (Actions tab → "Build" → Run workflow): builds all three and
 #   keeps them on the run's page to try — nothing is published.
-# - Push a version tag (git tag v1.0.1 && git push origin v1.0.1): builds all
+# - Push a version tag (git tag v1.0.2 && git push origin v1.0.2): builds all
 #   three and publishes them as that release. The website's Download buttons
 #   point at releases/latest/download/<name>, so the file names below are fixed
 #   and must not change.
