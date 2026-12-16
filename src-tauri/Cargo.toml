@@ -1,6 +1,6 @@
 [package]
 name = "rotunda"
-version = "1.0.2"
+version = "1.1.0"
 description = "Rotunda for the desktop"
 edition = "2021"
 
